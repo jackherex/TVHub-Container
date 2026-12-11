@@ -23,12 +23,16 @@ final class TVReceiverModel: ObservableObject {
     private var transfer: UUID?
     private var decision: CheckedContinuation<(Bool, String), Never>?
 
+    /// Must match DEFAULT_PORT in the phone app (native/atv_core/src/container.rs).
+    static let defaultPort: UInt16 = 47120
+
     init() {
         // Apple TV 管家: receiving is on by default so pairing from the phone works
         // right after the first launch. The user can still switch it off.
         enabled = UserDefaults.standard.object(forKey: "sideTVStoreTCPEnabled") as? Bool ?? true
         server = TVTCPReceiver(deviceName: TVReceiverDeviceName() ?? "",
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unavailable")
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unavailable",
+            defaultPort: TVReceiverModel.defaultPort)
         server.pair = { [weak self] id, name, fingerprint in
             guard let self, self.enabled, self.active, self.transfer == nil,
                   self.library?.busy == false, self.library?.error == nil, self.prompt == nil else { return false }

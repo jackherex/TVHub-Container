@@ -1,3 +1,3 @@
 Validated 7 arm64 tvOS binaries, library paths, and standalone bundle contents.
 Created build/TVContainer.ipa (unsigned; sign with a tvOS development profile before installation)
--rw-r--r-- 1 PC 197121 8962306 Dec 11 13:05 /c/Users/PC/WorkBuddy AI/atv-manager-tv/build/TVContainer.ipa
+-rw-r--r-- 1 PC 197121 8962346 Dec 11 13:15 /c/Users/PC/WorkBuddy AI/atv-manager-tv/build/TVContainer.ipa

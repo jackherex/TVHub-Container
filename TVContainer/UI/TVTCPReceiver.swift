@@ -35,7 +35,7 @@ final class TVTCPReceiver: ObservableObject {
 
     init(deviceName: String, appVersion: String, keychain: TVReceiverKeychain = TVReceiverKeychain(), preferences: UserDefaults = .standard,
          temporaryDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("TVContainerReceiver", isDirectory: true),
-         authenticatedIdleTimeout: TimeInterval = 15 * 60) {
+         authenticatedIdleTimeout: TimeInterval = 15 * 60, defaultPort: UInt16? = nil) {
         precondition(authenticatedIdleTimeout > 0 && authenticatedIdleTimeout.isFinite)
         self.authenticatedIdleTimeout = authenticatedIdleTimeout
         self.deviceName = deviceName
@@ -43,7 +43,9 @@ final class TVTCPReceiver: ObservableObject {
         self.keychain = keychain
         self.preferences = preferences
         let saved = preferences.integer(forKey: Self.portPreference)
-        self.requestedPort = saved > 0 && saved <= Int(UInt16.max) ? UInt16(saved) : nil
+        // Apple TV 管家: without a saved port, start on a fixed default so the phone
+        // can connect without the user reading the port off the TV.
+        self.requestedPort = saved > 0 && saved <= Int(UInt16.max) ? UInt16(saved) : defaultPort
         self.temporaryDirectory = temporaryDirectory
     }
     // A requested port is only routing metadata. Persist it only once it binds.

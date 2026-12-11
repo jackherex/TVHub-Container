@@ -11,3 +11,5 @@ TVContainer.xcodeproj/
 build/
 build.log
 icon-tests.log
+build_vm.log
+test_vm.log
