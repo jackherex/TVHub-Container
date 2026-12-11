@@ -13,22 +13,22 @@ struct TVUploadHeader: Codable, Equatable {
     let filename: String
     let size: Int64
     // TVHub extensions (all optional, so protocol-1 senders still decode).
-    /// deleteApp: the guest's bundle identifier.
+    /// deleteApp / launchApp: the guest's bundle identifier.
     var bundleId: String? = nil
     /// uploadP12: the PKCS#12 password, sent over the mutually authenticated TLS
     /// channel so the user does not have to type it with the Siri Remote.
     var password: String? = nil
 
     /// Actions that carry no payload and are answered directly.
-    static let queryActions: Set<String> = ["listApps", "info", "deleteApp"]
+    static let queryActions: Set<String> = ["listApps", "info", "deleteApp", "launchApp"]
     var isQuery: Bool { Self.queryActions.contains(action) }
 
     func validate() throws {
         guard version == 1 else { throw TVTransferFailure("不支持的传输协议版本。") }
         if isQuery {
             guard size == 0 else { throw TVTransferFailure("查询请求不能带文件。") }
-            if action == "deleteApp" {
-                guard let bundleId, !bundleId.isEmpty, bundleId.utf8.count <= 255 else { throw TVTransferFailure("缺少要删除的应用。") }
+            if action == "deleteApp" || action == "launchApp" {
+                guard let bundleId, !bundleId.isEmpty, bundleId.utf8.count <= 255 else { throw TVTransferFailure("缺少要操作的应用。") }
             }
             return
         }

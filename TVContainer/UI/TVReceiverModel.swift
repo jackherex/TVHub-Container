@@ -120,6 +120,14 @@ final class TVReceiverModel: ObservableObject {
             guard library.remove(app) else { return .failure(library.error ?? "删除失败。") }
             library.status = "已删除 \(app.name)。"
             return .init(ok: true, message: "已删除。")
+        case "launchApp":
+            // 手机商城的「打开」：直接打开容器里的这个应用，像 App Store 装完点打开一样。
+            guard !library.busy, transfer == nil else { return .failure("容器正忙，请稍后再试。") }
+            library.reload()
+            guard let app = library.apps.first(where: { $0.bundleID == header.bundleId }) else { return .failure("容器里没有这个应用。") }
+            // ⚠️ 打开应用会让容器进程重启。先把回复发出去再打开，不然手机收不到结果、以为失败了。
+            Task { @MainActor in try? await Task.sleep(nanoseconds: 500_000_000); library.launch(app) }
+            return .init(ok: true, message: "正在打开。")
         default:
             return .failure("不支持的请求。")
         }
