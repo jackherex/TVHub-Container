@@ -77,7 +77,7 @@ import Darwin
             TVUploadHeader(version: 1, action: "uploadIPA", filename: "a.ipa", size: 0),
             TVUploadHeader(version: 1, action: "uploadIPA", filename: "bad\nname", size: 1)
         ]
-        // Apple TV 管家 query actions: payload-free, deleteApp needs a bundle id.
+        // TVHub query actions: payload-free, deleteApp needs a bundle id.
         try TVUploadHeader(version: 1, action: "listApps", filename: "-", size: 0).validate()
         try TVUploadHeader(version: 1, action: "info", filename: "-", size: 0).validate()
         try TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0, bundleId: "org.example").validate()

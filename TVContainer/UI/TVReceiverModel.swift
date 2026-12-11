@@ -27,7 +27,7 @@ final class TVReceiverModel: ObservableObject {
     static let defaultPort: UInt16 = 47120
 
     init() {
-        // Apple TV 管家: receiving is on by default so pairing from the phone works
+        // TVHub: receiving is on by default so pairing from the phone works
         // right after the first launch. The user can still switch it off.
         enabled = UserDefaults.standard.object(forKey: "sideTVStoreTCPEnabled") as? Bool ?? true
         server = TVTCPReceiver(deviceName: TVReceiverDeviceName() ?? "",
@@ -98,7 +98,7 @@ final class TVReceiverModel: ObservableObject {
         decision = nil; prompt = nil
         continuation?.resume(returning: (approved, approved ? password : ""))
     }
-    /// Apple TV 管家: list / info / delete requested by the paired phone.
+    /// TVHub: list / info / delete requested by the paired phone.
     /// ⚠️ Deletion is confirmed on the phone before it is sent; the TLS peer is
     /// already approved, so no second prompt on the TV.
     private func answer(id: UUID, header: TVUploadHeader) async -> TVTransferResponse {
@@ -138,13 +138,9 @@ final class TVReceiverModel: ObservableObject {
                     }
                 }
                 guard enabled, active, !Task.isCancelled else { throw CancellationError() }
-                let approved: Bool
-                if header.size > TVUploadHeader.largeIPAWarningThreshold {
-                    approved = await library.confirmLargeInstallation(size: header.size, name: name)
-                } else {
-                    approved = await ask(.init(id: id, kind: .ipa, title: "安装应用？",
-                        message: "手机发来了「\(TVTransferProtocol.displayName(name))」，要装进容器吗？" )).0
-                }
+                // ⚠️ 发送方是已在电视上确认过、证书指纹固定的那部手机（TLS 双向认证），用户也是在手机上主动点的安装，
+                //    每个应用再在电视上确认一次只是多按一下（用户反馈「好麻烦」）。超过 2 GiB 的仍然提醒，因为可能装失败。
+                let approved = await library.confirmLargeInstallation(size: header.size, name: name)
                 guard approved, !Task.isCancelled else { library.status = "已取消安装。"; return .failure("在电视上取消了安装。") }
                 library.status = "正在准备并签名应用…"
                 UserDefaults.standard.set(true, forKey: "SigningInProgress")
@@ -163,10 +159,11 @@ final class TVReceiverModel: ObservableObject {
             let data = try Data(contentsOf: file, options: .mappedIfSafe)
             guard data.first == 0x30 else { throw TVTransferFailure("收到的不是 PKCS#12 签名证书。") }
             let replacing = TVInstaller.hasCertificate()
-            // Apple TV 管家 sends the password with the request; still require an
-            // explicit approval on the TV before the identity enters the Keychain.
+            // TVHub sends the password with the request. The paired, pinned phone
+            // asks its user before sending, so a first import needs no TV prompt.
+            // ⚠️ 替换已有证书仍要在电视上确认：换掉后旧证书签的应用要重新签。没带密码的也要在电视上输入密码。
             let hasPassword = header.password != nil
-            let approved = await ask(.init(id: id, kind: hasPassword ? .certificateApproval : .certificate,
+            let approved: (Bool, String) = (!replacing && hasPassword) ? (true, "") : await ask(.init(id: id, kind: hasPassword ? .certificateApproval : .certificate,
                 title: replacing ? "替换签名证书？" : "导入签名证书？",
                 message: replacing ? "手机发来了新的签名证书，会替换电视上现有的证书。证书保存在这台 Apple TV 的钥匙串里。"
                     : "手机发来了签名证书。证书保存在这台 Apple TV 的钥匙串里，容器用它给里面的应用签名。"))
@@ -190,7 +187,7 @@ struct TVReceiverPromptModifier: ViewModifier {
     @EnvironmentObject private var receiver: TVReceiverModel
     @State private var password = ""
     func body(content: Content) -> some View {
-        content.alert(receiver.prompt?.title ?? "Apple TV 管家", isPresented: Binding(
+        content.alert(receiver.prompt?.title ?? "TVHub", isPresented: Binding(
             get: { receiver.prompt != nil }, set: { if !$0 { receiver.resolve(approved: false); password = "" } }),
             presenting: receiver.prompt) { prompt in
                 if prompt.kind == .certificate {
@@ -241,7 +238,7 @@ struct TVReceiverSettings: View {
                 Text("连接指纹：\(receiver.fingerprintsHidden ? String(repeating: "•••••••• ", count: 8).trimmingCharacters(in: .whitespaces) : TVReceiverKeychain.displayFingerprint(server.fingerprint))")
                     .font(.caption.monospaced()).foregroundStyle(.secondary)
             }
-            Text("传应用时请让容器停在这个界面。在手机上打开 Apple TV 管家 →「应用」→「连接容器」。手机和电视要在同一个 Wi-Fi。")
+            Text("传应用时请让容器停在这个界面。在手机上打开 TVHub →「应用」→「连接容器」。手机和电视要在同一个 Wi-Fi。")
                 .foregroundStyle(.secondary)
             Text("第一次连接时，电视会弹出配对请求，核对指纹后同意即可。之后每次导入证书都会在电视上再确认一次。")
                 .foregroundStyle(.secondary)

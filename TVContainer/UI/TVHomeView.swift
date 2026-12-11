@@ -33,7 +33,7 @@ struct TVHomeView: View {
             .allowsHitTesting(showProjects)
         }
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.32, dampingFraction: 0.88), value: showProjects)
-        .alert("Apple TV 管家容器", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+        .alert("TVHub 容器", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("好") { library.error = nil }
         } message: { Text(library.error ?? "") }
         .onOpenURL { url in
@@ -52,66 +52,81 @@ struct TVHomeView: View {
 
 struct TVAppsView: View {
     @EnvironmentObject private var library: TVLibrary
-    @State private var search = ""
     @State private var pendingDeletion: TVGuest?
+    @State private var info: TVGuest?
     @Binding var showProjects: Bool
-    private var filtered: [TVGuest] {
-        library.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.bundleID.localizedCaseInsensitiveContains(search) }
-    }
+    // 和 Apple TV 主屏幕一样：一行 5 个横向图标。
+    private let columns = Array(repeating: GridItem(.fixed(300), spacing: 56), count: 5)
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 36) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Apple TV 管家容器").font(.largeTitle.bold())
-                            Text("一个容器装下所有应用，不占免费账号的 3 个名额").foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                VStack(alignment: .leading, spacing: 40) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("TVHub 容器").font(.title2.bold())
                         Text("\(library.apps.count) 个应用").foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 20) {
-                        TextField("搜索应用", text: $search).frame(maxWidth: 700)
-                        Button {
-                            showProjects = true
-                        } label: {
-                            Image(systemName: "qrcode")
-                                .font(.system(size: 24, weight: .medium))
-                                .frame(width: 28, height: 28)
+                        Spacer()
+                        Button { showProjects = true } label: {
+                            Image(systemName: "qrcode").font(.system(size: 24, weight: .medium)).frame(width: 28, height: 28)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .accessibilityLabel("Worth checking out")
-                        .accessibilityIdentifier("worthCheckingOut")
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .accessibilityLabel("Worth checking out").accessibilityIdentifier("worthCheckingOut")
                     }
                     if library.apps.isEmpty {
                         VStack(spacing: 24) {
                             Image(systemName: "appletv").font(.system(size: 80))
                             Text("还没有应用").font(.title2.bold())
-                            Text("在手机上打开 Apple TV 管家，从「商城」或「应用」把 App 传进来。")
+                            Text("在手机上打开 TVHub，从「商城」或「应用」把 App 传进来。")
                                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        }.frame(maxWidth: .infinity, minHeight: 360)
+                        }.frame(maxWidth: .infinity, minHeight: 420)
                     } else {
-                        TVAppFlowLayout {
-                            ForEach(filtered) { app in
-                                NavigationLink { TVAppDetailView(app: app) } label: {
-                                    TVGuestCard(app: app)
-                                }
-                                .buttonStyle(.card)
-                                .contextMenu {
-                                    Button("打开", systemImage: "play.fill") { library.launch(app) }
-                                        .disabled(library.busy)
-                                    Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }
-                                        .disabled(library.busy)
-                                }
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 64) {
+                            ForEach(library.apps) { app in
+                                Button { library.launch(app) } label: { TVAppTile(app: app) }
+                                    .buttonStyle(.borderless)
+                                    .disabled(library.busy)
+                                    // 长按（按住确认键）出编辑菜单，跟 Apple TV 主屏幕一样。
+                                    .contextMenu {
+                                        Button("打开", systemImage: "play.fill") { library.launch(app) }
+                                        Button("应用信息", systemImage: "info.circle") { info = app }
+                                        Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }
+                                    }
                             }
                         }
-                        if filtered.isEmpty { Text("没有匹配的应用。").foregroundStyle(.secondary) }
                     }
-                }.padding(64)
+                    Label("在应用里按返回键退到最上层、或长按播放/暂停键 2 秒，就会回到这里。长按应用图标可以删除。",
+                          systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }.padding(.horizontal, 80).padding(.vertical, 50)
             }
+            .navigationDestination(item: $info) { TVAppDetailView(app: $0) }
             .modifier(TVDeleteAppConfirmation(app: $pendingDeletion))
         }
+    }
+}
+
+/// 一个应用的图标：横向圆角图，获得焦点时放大浮起、名字出现在下面（Apple TV 主屏幕的样子）。
+struct TVAppTile: View {
+    let app: TVGuest
+    @Environment(\.isFocused) private var focused
+    var body: some View {
+        VStack(spacing: 14) {
+            Group {
+                if let icon = app.icon {
+                    Image(uiImage: icon).resizable().interpolation(.high).scaledToFill()
+                } else {
+                    ZStack {
+                        LinearGradient(colors: [Color(white: 0.28), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
+                        Text(String(app.name.prefix(1))).font(.system(size: 72, weight: .semibold)).foregroundStyle(.white)
+                    }
+                }
+            }
+            .frame(width: 300, height: 180)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .hoverEffect(.highlight)
+            Text(app.name).font(.callout).lineLimit(1).frame(width: 300)
+                .opacity(focused ? 1 : 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -219,7 +234,7 @@ struct TVSettingsView: View {
                         Label(library.certificateInstalled ? "已导入签名证书" : "还没有签名证书",
                               systemImage: library.certificateInstalled ? "checkmark.seal.fill" : "exclamationmark.circle")
                             .foregroundStyle(library.certificateInstalled ? .green : .orange)
-                        Text("最方便的方式：在手机上的 Apple TV 管家里点「发送证书到容器」。也可以在这里输入 P12 的下载地址。证书保存在这台 Apple TV 的钥匙串里。")
+                        Text("最方便的方式：在手机上的 TVHub里点「把证书发到电视」。也可以在这里输入 P12 的下载地址。证书保存在这台 Apple TV 的钥匙串里。")
                             .foregroundStyle(.secondary)
                         TextField("https://example.com/certificate.p12", text: $certificateURL)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(library.busy)
@@ -238,7 +253,7 @@ struct TVSettingsView: View {
                     TVSettingsGroup("存储空间", icon: "internaldrive") {
                         Text("电视空间不足时，tvOS 可能会清掉容器里的应用和数据。请保留原始 IPA，重要数据另外备份。").foregroundStyle(.secondary)
                     }
-                    Text("Apple TV 管家容器 · 基于 TVContainer / LiveContainer（AGPL-3.0）· tvOS 17+").font(.caption).foregroundStyle(.secondary)
+                    Text("TVHub 容器 · 基于 TVContainer / LiveContainer（AGPL-3.0）· tvOS 17+").font(.caption).foregroundStyle(.secondary)
                 }.padding(80).frame(maxWidth: 1400, alignment: .leading)
             }
             .alert("移除签名证书？", isPresented: $confirmRemove) {

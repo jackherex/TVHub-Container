@@ -12,7 +12,7 @@ struct TVUploadHeader: Codable, Equatable {
     let action: String
     let filename: String
     let size: Int64
-    // Apple TV 管家 extensions (all optional, so protocol-1 senders still decode).
+    // TVHub extensions (all optional, so protocol-1 senders still decode).
     /// deleteApp: the guest's bundle identifier.
     var bundleId: String? = nil
     /// uploadP12: the PKCS#12 password, sent over the mutually authenticated TLS

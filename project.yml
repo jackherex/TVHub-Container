@@ -43,10 +43,10 @@ targets:
     info:
       path: TVContainer/Info.plist
       properties:
-        CFBundleDisplayName: ATV 管家容器
+        CFBundleDisplayName: TVHub 容器
         CFBundleName: TVContainer
         CFBundleShortVersionString: '1.0.8'
-        CFBundleVersion: '16'
+        CFBundleVersion: '17'
         TVTopShelfAppGroup: $(TV_TOP_SHELF_APP_GROUP)
         CFBundleURLTypes:
           - CFBundleURLName: com.atvguanjia.container.urlscheme
@@ -55,7 +55,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen: {}
         GCSupportsControllerUserInteraction: true
-        NSLocalNetworkUsageDescription: 接收手机上 Apple TV 管家发来的应用和证书。
+        NSLocalNetworkUsageDescription: 接收手机上 TVHub发来的应用和证书。
         NSMicrophoneUsageDescription: A guest app is requesting microphone access.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -100,7 +100,7 @@ targets:
       properties:
         CFBundleDisplayName: TVContainer Top Shelf
         CFBundleShortVersionString: '1.0.8'
-        CFBundleVersion: '16'
+        CFBundleVersion: '17'
         TVTopShelfAppGroup: $(TV_TOP_SHELF_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.tv-top-shelf

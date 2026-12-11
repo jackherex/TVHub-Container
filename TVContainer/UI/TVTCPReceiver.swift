@@ -19,7 +19,7 @@ final class TVTCPReceiver: ObservableObject {
     var pair: ((UUID, String, String) async -> Bool)?
     var reserve: ((UUID, TVUploadHeader) -> String?)?
     var upload: ((UUID, TVUploadHeader, URL) async -> TVTransferResponse)?
-    /// Apple TV 管家: answers payload-free requests (listApps / info / deleteApp).
+    /// TVHub: answers payload-free requests (listApps / info / deleteApp).
     var query: ((UUID, TVUploadHeader) async -> TVTransferResponse)?
     var release: ((UUID) -> Void)?
     var disconnected: ((UUID) -> Void)?
@@ -43,7 +43,7 @@ final class TVTCPReceiver: ObservableObject {
         self.keychain = keychain
         self.preferences = preferences
         let saved = preferences.integer(forKey: Self.portPreference)
-        // Apple TV 管家: without a saved port, start on a fixed default so the phone
+        // TVHub: without a saved port, start on a fixed default so the phone
         // can connect without the user reading the port off the TV.
         self.requestedPort = saved > 0 && saved <= Int(UInt16.max) ? UInt16(saved) : defaultPort
         self.temporaryDirectory = temporaryDirectory

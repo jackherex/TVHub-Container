@@ -58,8 +58,8 @@ func stack(_ name: String, width: Int, height: Int, scales: [Int], artwork: CGIm
     }
 }
 
-let iconArtwork = try loadArtwork("TVContainerIcon.jpg")
-let shelfArtwork = try loadArtwork("TVContainerShelf.png")
+let iconArtwork = try loadArtwork("TVHubIcon.png")
+let shelfArtwork = try loadArtwork("TVHubShelf.png")
 let shelfVariants = [
     (name: "Top Shelf Image.imageset", role: "top-shelf-image", width: 1920),
     (name: "Top Shelf Image Wide.imageset", role: "top-shelf-image-wide", width: 2320),
