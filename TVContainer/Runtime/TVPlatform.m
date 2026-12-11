@@ -4,32 +4,51 @@
 #import "../../LiveContainer/utils.h"
 #include <signal.h>
 
+void TVReturnLog(NSString *event) {
+    NSUserDefaults *d = NSUserDefaults.lcUserDefaults;
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateFormat = @"MM-dd HH:mm:ss";
+    NSMutableArray *log = [([d arrayForKey:@"tvReturnLog"] ?: @[]) mutableCopy];
+    [log addObject:[NSString stringWithFormat:@"%@ %@", [f stringFromDate:NSDate.date], event]];
+    while (log.count > 10) [log removeObjectAtIndex:0];
+    [d setObject:log forKey:@"tvReturnLog"];
+    [d synchronize];
+}
+
+static BOOL relaunching = NO;
+BOOL TVRelaunching(void) { return relaunching; }
+
+// ⚠️ 换进程的顺序很关键（用户真机实测 + tvOS 26.5 模拟器实验 tools/menu_probe RelaunchProbe）：
+//    在前台请求「打开自己」，系统认为它本来就开着，什么也不做；接着结束进程 → 回到桌面，要用户手动再开。
+//    （之前的写法：等系统回「接受」再结束，实验 0/5 次重新打开；不等回复、过 0~200 毫秒就结束，也都不行。）
+//    先 suspend 退到后台，再请求打开自己、并立刻结束进程，系统就会重新拉起一个新进程：实验 6/6 次成功
+//    （退后台后等 100 / 300 / 800 毫秒都成功），这里用 300 毫秒。
 BOOL TVRelaunch(void (^completion)(NSError *)) {
     Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
     if (![workspaceClass respondsToSelector:@selector(defaultWorkspace)]) return NO;
     LSApplicationWorkspace *workspace = [workspaceClass defaultWorkspace];
     BOOL configurationAPI = [workspace respondsToSelector:@selector(openApplicationWithBundleIdentifier:configuration:completionHandler:)];
     BOOL usingConfigurationAPI = [workspace respondsToSelector:@selector(openApplicationWithBundleIdentifier:usingConfiguration:completionHandler:)];
-    if (!configurationAPI && !usingConfigurationAPI) return NO;
+    if (!configurationAPI && !usingConfigurationAPI) { TVReturnLog(@"系统没有重启接口"); return NO; }
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL suspend = NSSelectorFromString(@"suspend");
+    if (![app respondsToSelector:suspend]) { TVReturnLog(@"系统没有退到后台的接口"); return NO; }
     NSString *bundleID = NSUserDefaults.lcMainBundle.bundleIdentifier;
-    __block NSUInteger failures = 0;
-    void (^handler)(BOOL, NSError *) = ^(BOOL success, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!success) {
-                if (++failures == 2) completion(error ?: [NSError errorWithDomain:@"TVContainer" code:1 userInfo:@{NSLocalizedDescriptionKey: @"tvOS refused the relaunch request. Close and reopen TVContainer to launch the selected app."}]);
-                return;
-            }
-            // Queue both open requests before terminating, as in upstream's
-            // foreground relaunch sequence. Enter the guest before UIKit starts.
-            [NSUserDefaults.lcUserDefaults synchronize];
-            kill(getpid(), SIGKILL);
-        });
-    };
-    for (NSUInteger attempt = 0; attempt < 2; attempt++) {
+    [NSUserDefaults.lcUserDefaults synchronize];
+    relaunching = YES; // 容器里的应用拦截了 suspend（改成回容器），这里要走系统原来的退后台
+    TVReturnLog(@"退到后台，准备重新打开");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [app performSelector:suspend];
+#pragma clang diagnostic pop
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         _LSOpenConfiguration *configuration = [NSClassFromString(@"_LSOpenConfiguration") new];
+        void (^handler)(BOOL, NSError *) = ^(BOOL success, NSError *error) {};
         if (configurationAPI) [workspace openApplicationWithBundleIdentifier:bundleID configuration:configuration completionHandler:handler];
         else [workspace openApplicationWithBundleIdentifier:bundleID usingConfiguration:configuration completionHandler:handler];
-    }
+        TVReturnLog(@"已请求重新打开，结束进程");
+        kill(getpid(), SIGKILL);
+    });
     return YES;
 }
 

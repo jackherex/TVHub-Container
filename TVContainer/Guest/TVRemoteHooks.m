@@ -3,6 +3,7 @@
 #import <signal.h>
 #import "../../LiveContainer/LCSharedUtils.h"
 #import "../../LiveContainer/utils.h"
+#import "../Runtime/TVPlatform.h"
 
 // Preserve native guest focus and Back/Select behavior. A long Play/Pause press,
 // or a Back press the guest leaves unhandled (it would exit to the Home Screen),
@@ -11,6 +12,7 @@
 + (instancetype)shared;
 - (void)returnToLibrary:(UILongPressGestureRecognizer *)gesture;
 - (void)returnNow;
+- (void)returnNow:(NSString *)trigger;
 @end
 static BOOL returning = NO;
 static NSDate *lastMenu;
@@ -57,6 +59,10 @@ static void showExitHint(void) {
     [self returnNow];
 }
 - (void)returnNow {
+    [self returnNow:@"长按播放键"];
+}
+- (void)returnNow:(NSString *)trigger {
+    TVReturnLog([NSString stringWithFormat:@"%@ → 回容器", trigger]);
     returning = YES;
     [NSUserDefaults.lcUserDefaults setObject:@"ui" forKey:@"selected"];
     [NSUserDefaults.lcUserDefaults removeObjectForKey:@"selectedContainer"];
@@ -96,7 +102,7 @@ static NSSet<UIPress *> *withoutMenu(NSSet<UIPress *> *presses) {
     // ⚠️ 用户要求：退出前要二次确认。第一次只提示，2 秒内再按一次才回容器，免得误按丢掉应用里的进度。
     if (lastMenu && -lastMenu.timeIntervalSinceNow < 2.0) {
         lastMenu = nil;
-        [TVRemoteReturn.shared returnNow];
+        [TVRemoteReturn.shared returnNow:@"连按两次返回"];
     } else {
         lastMenu = [NSDate date];
         showExitHint();
@@ -122,7 +128,16 @@ static void swapApplication(SEL original, SEL replacement) {
 //    （按返回时上面的拦截收不到）。这时应用已经决定要退出了，直接回容器，不再二次确认。
 @implementation UIApplication(TVContainerSuspend)
 - (void)tv_suspend {
-    [TVRemoteReturn.shared returnNow];
+    // 换进程时容器自己会先 suspend 退后台（见 TVRelaunch），这一下要按系统原样执行，不能再当成「应用要退出」。
+    if (TVRelaunching()) return [self tv_suspend];
+    [TVRemoteReturn.shared returnNow:@"应用自己退出（suspend）"];
+    // 3 秒后进程还活着 = 重启没成功：按应用本来的意思退到桌面，不能把用户卡在应用里。
+    //（进了后台会被下面的兜底结束，下次打开容器显示主屏。）
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        TVReturnLog(@"3 秒内没有重启，退到桌面");
+        returning = NO;
+        [self tv_suspend];
+    });
 }
 @end
 // ⚠️ 兜底：应用还是被退到了桌面（比如按了电视键）。容器进程只是挂起，下次从桌面打开容器会直接回到这个应用，
@@ -130,7 +145,8 @@ static void swapApplication(SEL original, SEL replacement) {
 //    先给应用 1 秒保存自己的数据（它们一般也在进入后台时保存）。
 static void watchBackground(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-        if (returning) return;
+        if (returning) { TVReturnLog(@"重启途中进了后台"); return; }
+        TVReturnLog(@"应用进了后台 → 结束，下次打开显示容器主屏");
         [NSUserDefaults.lcUserDefaults setObject:@"ui" forKey:@"selected"];
         [NSUserDefaults.lcUserDefaults removeObjectForKey:@"selectedContainer"];
         [NSUserDefaults.lcUserDefaults synchronize];

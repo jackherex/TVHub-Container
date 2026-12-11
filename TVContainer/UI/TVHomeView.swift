@@ -226,6 +226,12 @@ struct TVSettingsView: View {
                         }
                         TVOperationStatus()
                     }
+                    if let log = UserDefaults.standard.stringArray(forKey: "tvReturnLog"), !log.isEmpty {
+                        // 诊断：应用里按返回、退出时容器做了什么（排查「退到桌面而不是回容器」）。
+                        TVSettingsGroup("最近的返回记录", icon: "list.bullet.rectangle") {
+                            ForEach(log.reversed(), id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+                        }
+                    }
                     TVSettingsGroup("存储空间", icon: "internaldrive") {
                         Text("电视空间不足时，tvOS 可能会清掉容器里的应用和数据。请保留原始 IPA，重要数据另外备份。").foregroundStyle(.secondary)
                     }

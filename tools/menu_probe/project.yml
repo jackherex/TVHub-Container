@@ -41,6 +41,21 @@ targets:
     sources: [Tests]
     dependencies: [{target: ProbeUIKit}]
     settings: {TEST_TARGET_NAME: ProbeUIKit}
+  ProbeRelaunch:
+    type: application
+    platform: tvOS
+    sources: [RelaunchApp]
+    info:
+      path: RelaunchApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleURLTypes: [{CFBundleURLSchemes: [probe-relaunch]}]
+  RelaunchTests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [RelaunchTests]
+    dependencies: [{target: ProbeRelaunch}]
+    settings: {TEST_TARGET_NAME: ProbeRelaunch}
 schemes:
   SwiftUIProbe:
     build: {targets: {ProbeSwiftUI: all, SwiftUITests: [test]}}
@@ -48,3 +63,6 @@ schemes:
   UIKitProbe:
     build: {targets: {ProbeUIKit: all, UIKitTests: [test]}}
     test: {targets: [UIKitTests]}
+  RelaunchProbe:
+    build: {targets: {ProbeRelaunch: all, RelaunchTests: [test]}}
+    test: {targets: [RelaunchTests]}
