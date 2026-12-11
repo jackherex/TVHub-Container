@@ -9,9 +9,9 @@ struct TVHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TabView(selection: $selectedTab) {
-            TVAppsView(showProjects: $showProjects).tabItem { Label("Apps", systemImage: "square.grid.2x2") }.tag(0)
-            TVInstallView(url: $installURL).tabItem { Label("Install from URL", systemImage: "arrow.down.circle") }.tag(1)
-            TVSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
+            TVAppsView(showProjects: $showProjects).tabItem { Label("应用", systemImage: "square.grid.2x2") }.tag(0)
+            TVInstallView(url: $installURL).tabItem { Label("从网址安装", systemImage: "arrow.down.circle") }.tag(1)
+            TVSettingsView().tabItem { Label("设置", systemImage: "gearshape") }.tag(2)
 #if DEBUG
             TVCrashLogsView().tabItem { Label("Logs", systemImage: "doc.text.magnifyingglass") }.tag(3)
 #endif
@@ -33,8 +33,8 @@ struct TVHomeView: View {
             .allowsHitTesting(showProjects)
         }
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.32, dampingFraction: 0.88), value: showProjects)
-        .alert("TVContainer", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
-            Button("OK") { library.error = nil }
+        .alert("Apple TV 管家容器", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+            Button("好") { library.error = nil }
         } message: { Text(library.error ?? "") }
         .onOpenURL { url in
             if let folder = TVTopShelfLaunchFolder(url) {
@@ -64,14 +64,14 @@ struct TVAppsView: View {
                 VStack(alignment: .leading, spacing: 36) {
                     HStack {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("TVContainer").font(.largeTitle.bold())
-                            Text("LiveContainer port for Apple TV").foregroundStyle(.secondary)
+                            Text("Apple TV 管家容器").font(.largeTitle.bold())
+                            Text("一个容器装下所有应用，不占免费账号的 3 个名额").foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("\(library.apps.count) apps").foregroundStyle(.secondary)
+                        Text("\(library.apps.count) 个应用").foregroundStyle(.secondary)
                     }
                     HStack(spacing: 20) {
-                        TextField("Search apps", text: $search).frame(maxWidth: 700)
+                        TextField("搜索应用", text: $search).frame(maxWidth: 700)
                         Button {
                             showProjects = true
                         } label: {
@@ -87,8 +87,8 @@ struct TVAppsView: View {
                     if library.apps.isEmpty {
                         VStack(spacing: 24) {
                             Image(systemName: "appletv").font(.system(size: 80))
-                            Text("Make room for your apps").font(.title2.bold())
-                            Text("Import a signing certificate in Settings, then choose Install from URL.")
+                            Text("还没有应用").font(.title2.bold())
+                            Text("在手机上打开 Apple TV 管家，从「商城」或「应用」把 App 传进来。")
                                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }.frame(maxWidth: .infinity, minHeight: 360)
                     } else {
@@ -99,14 +99,14 @@ struct TVAppsView: View {
                                 }
                                 .buttonStyle(.card)
                                 .contextMenu {
-                                    Button("Launch", systemImage: "play.fill") { library.launch(app) }
+                                    Button("打开", systemImage: "play.fill") { library.launch(app) }
                                         .disabled(library.busy)
-                                    Button("Delete App", systemImage: "trash", role: .destructive) { pendingDeletion = app }
+                                    Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }
                                         .disabled(library.busy)
                                 }
                             }
                         }
-                        if filtered.isEmpty { Text("No matching apps.").foregroundStyle(.secondary) }
+                        if filtered.isEmpty { Text("没有匹配的应用。").foregroundStyle(.secondary) }
                     }
                 }.padding(64)
             }
@@ -133,11 +133,11 @@ struct TVAppDetailView: View {
             Text(app.name).font(.largeTitle.bold())
             Text("\(app.bundleID) · \(app.version)").foregroundStyle(.secondary)
             HStack(spacing: 36) {
-                Button("Launch", systemImage: "play.fill") { library.launch(app) }
+                Button("打开", systemImage: "play.fill") { library.launch(app) }
                     .focused($launchFocused).disabled(library.busy)
-                Button("Delete App", systemImage: "trash", role: .destructive) { pendingDeletion = app }.disabled(library.busy)
+                Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }.disabled(library.busy)
             }
-            Text("Press Play/Pause to launch. Inside a guest app, hold Play/Pause for two seconds to return to TVContainer.")
+            Text("按播放/暂停键打开。在应用里长按播放/暂停键 2 秒可回到容器。")
                 .font(.callout).foregroundStyle(.secondary).frame(maxWidth: 1000, alignment: .leading)
         }
         .padding(80).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -153,13 +153,13 @@ private struct TVDeleteAppConfirmation: ViewModifier {
     var onDeleted: () -> Void = {}
 
     func body(content: Content) -> some View {
-        content.alert(app.map { "Delete \($0.name)?" } ?? "Delete app?", isPresented: Binding(
+        content.alert(app.map { "删除「\($0.name)」？" } ?? "删除应用？", isPresented: Binding(
             get: { app != nil }, set: { if !$0 { app = nil } }), presenting: app) { guest in
-            Button("Delete App and Data", role: .destructive) {
+            Button("删除应用和数据", role: .destructive) {
                 if library.remove(guest) { onDeleted() }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("This removes the installed app and its local container.") }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("会删除这个应用和它保存在电视上的数据。") }
     }
 }
 
@@ -171,7 +171,7 @@ struct TVOperationStatus: View {
                 HStack(spacing: 24) {
                     if library.busy && !library.downloading { ProgressView() }
                     Text(library.status).foregroundStyle(.secondary)
-                    if library.downloading { Button("Cancel Download") { library.cancelDownload() } }
+                    if library.downloading { Button("取消下载") { library.cancelDownload() } }
                 }
                 if library.downloading {
                     TVDownloadProgressView(progress: library.downloadProgress)
@@ -186,14 +186,14 @@ struct TVInstallView: View {
     @Binding var url: String
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
-            Label("Install from URL", systemImage: "arrow.down.circle").font(.largeTitle.bold())
-            Text("Enter a direct download link to a decrypted tvOS IPA, or a ZIP containing one IPA.").foregroundStyle(.secondary)
+            Label("从网址安装", systemImage: "arrow.down.circle").font(.largeTitle.bold())
+            Text("输入已解密的 tvOS IPA 的直接下载地址，或包含一个 IPA 的 ZIP。").foregroundStyle(.secondary)
             TextField("https://example.com/app.ipa", text: $url)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(library.busy)
-            Button("Download and Install", systemImage: "arrow.down.to.line") { library.install(url) }
+            Button("下载并安装", systemImage: "arrow.down.to.line") { library.install(url) }
                 .disabled(library.busy || url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if !library.certificateInstalled {
-                Label("Import a signing certificate in Settings before installing apps.", systemImage: "key").foregroundStyle(.orange)
+                Label("安装应用前要先导入签名证书（用手机发过来最方便）。", systemImage: "key").foregroundStyle(.orange)
             }
             TVOperationStatus()
             Spacer()
@@ -211,40 +211,40 @@ struct TVSettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 36) {
-                    Text("Settings").font(.largeTitle.bold())
-                    TVSettingsGroup("SideTVStore TCP Server", icon: "network") {
+                    Text("设置").font(.largeTitle.bold())
+                    TVSettingsGroup("和手机连接", icon: "network") {
                         TVReceiverSettings(receiver: receiver)
                     }
-                    TVSettingsGroup("Signing Certificate", icon: "key") {
-                        Label(library.certificateInstalled ? "Signing certificate installed" : "No signing certificate",
+                    TVSettingsGroup("签名证书", icon: "key") {
+                        Label(library.certificateInstalled ? "已导入签名证书" : "还没有签名证书",
                               systemImage: library.certificateInstalled ? "checkmark.seal.fill" : "exclamationmark.circle")
                             .foregroundStyle(library.certificateInstalled ? .green : .orange)
-                        Text("Enter a P12 download URL from the developer team that signed TVContainer. The certificate and password are stored in this Apple TV’s Keychain.")
+                        Text("最方便的方式：在手机上的 Apple TV 管家里点「发送证书到容器」。也可以在这里输入 P12 的下载地址。证书保存在这台 Apple TV 的钥匙串里。")
                             .foregroundStyle(.secondary)
                         TextField("https://example.com/certificate.p12", text: $certificateURL)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(library.busy)
-                        SecureField("Certificate password (may be empty)", text: $password).disabled(library.busy)
+                        SecureField("证书密码（可以为空）", text: $password).disabled(library.busy)
                         HStack(spacing: 36) {
-                            Button("Download Certificate", systemImage: "key.fill") {
+                            Button("下载证书", systemImage: "key.fill") {
                                 library.importCertificate(certificateURL, password: password)
                                 password = ""
                             }.disabled(library.busy || certificateURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             if library.certificateInstalled {
-                                Button("Remove Certificate", role: .destructive) { confirmRemove = true }.disabled(library.busy)
+                                Button("移除证书", role: .destructive) { confirmRemove = true }.disabled(library.busy)
                             }
                         }
                         TVOperationStatus()
                     }
-                    TVSettingsGroup("Local Storage", icon: "internaldrive") {
-                        Text("tvOS may purge cached apps and guest data when storage is low. Keep your original IPAs and back up important guest data outside Apple TV.").foregroundStyle(.secondary)
+                    TVSettingsGroup("存储空间", icon: "internaldrive") {
+                        Text("电视空间不足时，tvOS 可能会清掉容器里的应用和数据。请保留原始 IPA，重要数据另外备份。").foregroundStyle(.secondary)
                     }
-                    Text("TVContainer · Standalone · tvOS 17+").font(.caption).foregroundStyle(.secondary)
+                    Text("Apple TV 管家容器 · 基于 TVContainer / LiveContainer（AGPL-3.0）· tvOS 17+").font(.caption).foregroundStyle(.secondary)
                 }.padding(80).frame(maxWidth: 1400, alignment: .leading)
             }
-            .alert("Remove signing certificate?", isPresented: $confirmRemove) {
-                Button("Remove", role: .destructive) { library.removeCertificate() }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("Import it again before installing or signing more apps.") }
+            .alert("移除签名证书？", isPresented: $confirmRemove) {
+                Button("移除", role: .destructive) { library.removeCertificate() }
+                Button("取消", role: .cancel) {}
+            } message: { Text("之后安装应用前要重新导入。") }
         }
         .background(TVSettingsRemoteControl { receiver.fingerprintsHidden.toggle() }.frame(width: 0, height: 0))
     }

@@ -196,13 +196,13 @@ final class TVLibrary: ObservableObject {
 struct TVLargeInstallPromptModifier: ViewModifier {
     @EnvironmentObject private var library: TVLibrary
     func body(content: Content) -> some View {
-        content.alert("Install large app?", isPresented: Binding(
+        content.alert("安装大型应用？", isPresented: Binding(
             get: { library.largeInstallPrompt },
             set: { if !$0 { library.resolveLargeInstallation(false) } })) {
-            Button("Install", role: .destructive) { library.resolveLargeInstallation(true) }
-            Button("Abort") { library.resolveLargeInstallation(false) }
+            Button("安装", role: .destructive) { library.resolveLargeInstallation(true) }
+            Button("放弃") { library.resolveLargeInstallation(false) }
         } message: {
-            Text("\(library.largeInstallName) is larger than 2 GiB. Installing it may take a long time and requires additional storage for extraction and signing. Large apps have not been validated and installation may fail. Continue?")
+            Text("「\(library.largeInstallName)」超过 2 GiB，安装会很久，解压和签名还需要额外空间，可能失败。继续吗？")
         }
     }
 }

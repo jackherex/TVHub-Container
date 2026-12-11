@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 struct TVReceiverPrompt: Identifiable {
-    enum Kind { case pair, ipa, certificate }
+    enum Kind { case pair, ipa, certificate, certificateApproval }
     let id: UUID
     let kind: Kind
     let title: String
     let message: String
-    var action: String { kind == .pair ? "Pair" : kind == .ipa ? "Install" : "Import" }
+    var action: String { kind == .pair ? "配对" : kind == .ipa ? "安装" : "导入" }
 }
 
 @MainActor
@@ -24,32 +24,37 @@ final class TVReceiverModel: ObservableObject {
     private var decision: CheckedContinuation<(Bool, String), Never>?
 
     init() {
-        enabled = UserDefaults.standard.bool(forKey: "sideTVStoreTCPEnabled")
+        // Apple TV 管家: receiving is on by default so pairing from the phone works
+        // right after the first launch. The user can still switch it off.
+        enabled = UserDefaults.standard.object(forKey: "sideTVStoreTCPEnabled") as? Bool ?? true
         server = TVTCPReceiver(deviceName: TVReceiverDeviceName() ?? "",
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unavailable")
         server.pair = { [weak self] id, name, fingerprint in
             guard let self, self.enabled, self.active, self.transfer == nil,
                   self.library?.busy == false, self.library?.error == nil, self.prompt == nil else { return false }
-            let message = "SideTVStore on \(name) wants to pair. Compare these certificate fingerprints on both devices before approving.\n\nPhone: \(TVReceiverKeychain.displayFingerprint(fingerprint))\n\nApple TV: \(TVReceiverKeychain.displayFingerprint(self.server.fingerprint))"
-            return await self.ask(.init(id: id, kind: .pair, title: "Pair with SideTVStore?", message: message)).0
+            let message = "「\(name)」请求配对。请先核对两边显示的指纹一致再同意。\n\n手机：\(TVReceiverKeychain.displayFingerprint(fingerprint))\n\nApple TV：\(TVReceiverKeychain.displayFingerprint(self.server.fingerprint))"
+            return await self.ask(.init(id: id, kind: .pair, title: "和手机配对？", message: message)).0
         }
         server.reserve = { [weak self] id, header in
-            guard let self, self.active, self.enabled, let library = self.library else { return "TVContainer is not ready to receive files." }
-            guard !library.busy, library.error == nil, self.transfer == nil, self.prompt == nil else { return "TVContainer is busy. Try again when the current operation finishes." }
-            if header.action == "uploadP12" && TVInstaller.hasCertificate() { return "A signing certificate is already installed. It was not replaced." }
-            if header.action == "uploadIPA" && !TVInstaller.hasCertificate() { return "Import a signing certificate before sending apps." }
+            guard let self, self.active, self.enabled, let library = self.library else { return "容器还没准备好接收文件，请在电视上打开它。" }
+            guard !library.busy, library.error == nil, self.transfer == nil, self.prompt == nil else { return "容器正忙，请等当前操作完成再试。" }
+            if header.action == "uploadIPA" && !TVInstaller.hasCertificate() { return "请先导入签名证书。" }
             self.transfer = id; library.busy = true
-            library.status = "Receiving \(header.filename) from SideTVStore…"
+            library.status = "正在接收 \(header.filename)…"
             return nil
         }
         server.upload = { [weak self] id, header, file in
             guard let self else { return .failure("TVContainer is unavailable.") }
             return await self.importUpload(id: id, header: header, file: file)
         }
+        server.query = { [weak self] id, header in
+            guard let self else { return .failure("容器不可用。") }
+            return await self.answer(id: id, header: header)
+        }
         server.release = { [weak self] id in
             guard let self, self.transfer == id else { return }
             self.transfer = nil; self.library?.busy = false
-            if self.library?.status.hasPrefix("Receiving ") == true { self.library?.status = "Transfer ended." }
+            if self.library?.status.hasPrefix("正在接收") == true { self.library?.status = "传输结束。" }
         }
         server.disconnected = { [weak self] id in
             guard let self else { return }
@@ -89,11 +94,38 @@ final class TVReceiverModel: ObservableObject {
         decision = nil; prompt = nil
         continuation?.resume(returning: (approved, approved ? password : ""))
     }
+    /// Apple TV 管家: list / info / delete requested by the paired phone.
+    /// ⚠️ Deletion is confirmed on the phone before it is sent; the TLS peer is
+    /// already approved, so no second prompt on the TV.
+    private func answer(id: UUID, header: TVUploadHeader) async -> TVTransferResponse {
+        guard enabled, active, let library else { return .failure("容器还没准备好，请在电视上打开它。") }
+        switch header.action {
+        case "listApps":
+            library.reload()
+            return .init(ok: true, message: "", apps: library.apps.map {
+                TVRemoteApp(id: $0.id, name: $0.name, bundleId: $0.bundleID, version: $0.version)
+            })
+        case "info":
+            library.reload()
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            return .init(ok: true, message: "", info: TVRemoteInfo(appVersion: version, deviceName: server.deviceName,
+                certificateInstalled: TVInstaller.hasCertificate(), appCount: library.apps.count))
+        case "deleteApp":
+            guard !library.busy, transfer == nil, prompt == nil else { return .failure("容器正忙，请稍后再试。") }
+            guard let app = library.apps.first(where: { $0.bundleID == header.bundleId }) else { return .failure("容器里没有这个应用。") }
+            guard library.remove(app) else { return .failure(library.error ?? "删除失败。") }
+            library.status = "已删除 \(app.name)。"
+            return .init(ok: true, message: "已删除。")
+        default:
+            return .failure("不支持的请求。")
+        }
+    }
+
     private func importUpload(id: UUID, header: TVUploadHeader, file: URL) async -> TVTransferResponse {
         guard transfer == id, enabled, active, let library, !Task.isCancelled else { return .failure("Transfer cancelled.") }
         do {
             if header.action == "uploadIPA" {
-                library.status = "Checking incoming app…"
+                library.status = "正在检查应用…"
                 let name = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
                     TVInstaller.incomingAppName(file) { name, error in
                         if let error { continuation.resume(throwing: error) }
@@ -106,11 +138,11 @@ final class TVReceiverModel: ObservableObject {
                 if header.size > TVUploadHeader.largeIPAWarningThreshold {
                     approved = await library.confirmLargeInstallation(size: header.size, name: name)
                 } else {
-                    approved = await ask(.init(id: id, kind: .ipa, title: "Install incoming app?",
-                        message: "SideTVStore sent \(TVTransferProtocol.displayName(name)). Install it in TVContainer?" )).0
+                    approved = await ask(.init(id: id, kind: .ipa, title: "安装应用？",
+                        message: "手机发来了「\(TVTransferProtocol.displayName(name))」，要装进容器吗？" )).0
                 }
-                guard approved, !Task.isCancelled else { library.status = "Incoming app cancelled."; return .failure("Installation cancelled on Apple TV.") }
-                library.status = "Preparing and signing incoming app…"
+                guard approved, !Task.isCancelled else { library.status = "已取消安装。"; return .failure("在电视上取消了安装。") }
+                library.status = "正在准备并签名应用…"
                 UserDefaults.standard.set(true, forKey: "SigningInProgress")
                 defer { UserDefaults.standard.removeObject(forKey: "SigningInProgress") }
                 // Once confirmed, retain the source until the native installer
@@ -121,23 +153,30 @@ final class TVReceiverModel: ObservableObject {
                         else { continuation.resume() }
                     }
                 }
-                library.reload(); library.status = "Incoming app installed."
-                return .init(ok: true, message: "App installed in TVContainer.")
+                library.reload(); library.status = "应用已安装。"
+                return .init(ok: true, message: "已装进容器。")
             }
-            guard !TVInstaller.hasCertificate() else { return .failure("A signing certificate is already installed. It was not replaced.") }
             let data = try Data(contentsOf: file, options: .mappedIfSafe)
-            guard data.first == 0x30 else { throw TVTransferFailure("The incoming file is not a PKCS#12 signing identity.") }
-            let approved = await ask(.init(id: id, kind: .certificate, title: "Import signing certificate?",
-                message: "SideTVStore sent \(header.filename). Enter its P12 password, or leave the field empty if it has none. The signing identity will be stored in this Apple TV’s Keychain."))
-            guard approved.0, !Task.isCancelled else { library.status = "Incoming certificate cancelled."; return .failure("Certificate import cancelled on Apple TV.") }
-            try TVInstaller.importCertificateIfAbsent(data, password: approved.1)
-            library.reload(); library.status = "Incoming signing certificate imported."
-            return .init(ok: true, message: "Signing certificate imported.")
+            guard data.first == 0x30 else { throw TVTransferFailure("收到的不是 PKCS#12 签名证书。") }
+            let replacing = TVInstaller.hasCertificate()
+            // Apple TV 管家 sends the password with the request; still require an
+            // explicit approval on the TV before the identity enters the Keychain.
+            let hasPassword = header.password != nil
+            let approved = await ask(.init(id: id, kind: hasPassword ? .certificateApproval : .certificate,
+                title: replacing ? "替换签名证书？" : "导入签名证书？",
+                message: replacing ? "手机发来了新的签名证书，会替换电视上现有的证书。证书保存在这台 Apple TV 的钥匙串里。"
+                    : "手机发来了签名证书。证书保存在这台 Apple TV 的钥匙串里，容器用它给里面的应用签名。"))
+            guard approved.0, !Task.isCancelled else { library.status = "已取消导入证书。"; return .failure("在电视上取消了导入。") }
+            let password = header.password ?? approved.1
+            if replacing { try TVInstaller.importCertificate(data, password: password) }
+            else { try TVInstaller.importCertificateIfAbsent(data, password: password) }
+            library.reload(); library.status = "签名证书已导入。"
+            return .init(ok: true, message: "签名证书已导入。")
         } catch is CancellationError {
-            library.status = "Incoming transfer cancelled."
-            return .failure("Transfer cancelled.")
+            library.status = "传输已取消。"
+            return .failure("传输已取消。")
         } catch {
-            library.status = "Incoming transfer failed."
+            library.status = "传输失败。"
             return .failure(error.localizedDescription)
         }
     }
@@ -147,15 +186,15 @@ struct TVReceiverPromptModifier: ViewModifier {
     @EnvironmentObject private var receiver: TVReceiverModel
     @State private var password = ""
     func body(content: Content) -> some View {
-        content.alert(receiver.prompt?.title ?? "SideTVStore", isPresented: Binding(
+        content.alert(receiver.prompt?.title ?? "Apple TV 管家", isPresented: Binding(
             get: { receiver.prompt != nil }, set: { if !$0 { receiver.resolve(approved: false); password = "" } }),
             presenting: receiver.prompt) { prompt in
                 if prompt.kind == .certificate {
-                    SecureField("P12 password (may be empty)", text: $password)
+                    SecureField("证书密码（可以为空）", text: $password)
                         .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 Button(prompt.action) { receiver.resolve(approved: true, password: password); password = "" }
-                Button("Cancel", role: .cancel) { receiver.resolve(approved: false); password = "" }
+                Button("取消", role: .cancel) { receiver.resolve(approved: false); password = "" }
             } message: { prompt in Text(prompt.message) }
             .onChange(of: receiver.prompt?.id) { _, _ in password = "" }
     }
@@ -171,55 +210,55 @@ struct TVReceiverSettings: View {
     init(receiver: TVReceiverModel) { self.receiver = receiver; server = receiver.server }
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Toggle("Receive from SideTVStore", isOn: $receiver.enabled)
+            Toggle("接收手机发来的应用", isOn: $receiver.enabled)
             Label(server.status, systemImage: server.running ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .foregroundStyle(server.running ? .green : .red)
-            Label(server.connected ? "SideTVStore connected" : "SideTVStore disconnected",
+            Label(server.connected ? "手机已连接" : "手机未连接",
                   systemImage: server.connected ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .foregroundStyle(server.connected ? .green : .red)
-            Text("Device: \(server.deviceName.isEmpty ? "Unavailable" : server.deviceName)")
-            Text("TCP port: \(server.port.map(String.init) ?? "—")").monospacedDigit()
+            Text("设备：\(server.deviceName.isEmpty ? "未知" : server.deviceName)")
+            Text("端口：\(server.port.map(String.init) ?? "—")").monospacedDigit()
             if receiver.enabled {
-                Text(server.port == nil ? "The TCP port appears after the listener starts successfully." : "Enter this port in SideTVStore for this paired Apple TV. If it changes, update SideTVStore’s port field.")
+                Text(server.port == nil ? "接收端启动后这里会显示端口。" : "手机会自动找到这个端口；找不到时，在手机上手动填这个端口。")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 24) {
-                Button("Change TCP Port") {
+                Button("更改端口") {
                     portText = server.requestedPort.map(String.init) ?? ""
                     portError = nil; editPort = true
                 }
-                Button("Use Automatic Port") { portError = nil; receiver.changePort(nil) }
+                Button("自动选择端口") { portError = nil; receiver.changePort(nil) }
             }
             .disabled(!receiver.enabled)
             if let portError { Text(portError).foregroundStyle(.red) }
-            Text("Changing the port disconnects transfers. The last successfully bound port is reused on restart.")
+            Text("更改端口会中断正在进行的传输。重启后沿用上次成功的端口。")
                 .font(.caption).foregroundStyle(.secondary)
             if !server.fingerprint.isEmpty {
-                Text("TLS fingerprint: \(receiver.fingerprintsHidden ? String(repeating: "•••••••• ", count: 8).trimmingCharacters(in: .whitespaces) : TVReceiverKeychain.displayFingerprint(server.fingerprint))")
+                Text("连接指纹：\(receiver.fingerprintsHidden ? String(repeating: "•••••••• ", count: 8).trimmingCharacters(in: .whitespaces) : TVReceiverKeychain.displayFingerprint(server.fingerprint))")
                     .font(.caption.monospaced()).foregroundStyle(.secondary)
             }
-            Text("Keep TVContainer’s launcher open and this server enabled. In SideTVStore, pair or select this TV in the Apple TV tab, then open Settings → TVContainer, choose that paired TV, enter the TCP port shown here, and connect. Both devices need the same reachable local network and Local Network access.")
+            Text("传应用时请让容器停在这个界面。在手机上打开 Apple TV 管家 →「应用」→「连接容器」。手机和电视要在同一个 Wi-Fi。")
                 .foregroundStyle(.secondary)
-            Text("First approve the TV fingerprint on iPhone, then approve the phone fingerprint on Apple TV. Developer-device pairing does not authorize transfers. Confirm each app or certificate import separately. The connection checkmark appears only while an authenticated TLS connection is open; it clears after each upload connection closes.")
+            Text("第一次连接时，电视会弹出配对请求，核对指纹后同意即可。之后每次导入证书都会在电视上再确认一次。")
                 .foregroundStyle(.secondary)
-            Button("Forget Paired Devices") { forget = true }
+            Button("忘记已配对的手机") { forget = true }
         }
-        .alert("Change TCP Port", isPresented: $editPort) {
+        .alert("更改端口", isPresented: $editPort) {
             TextField("1–65535", text: $portText)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Use Port") {
+            Button("使用这个端口") {
                 let value = portText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !value.isEmpty, value.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
                       let port = UInt16(value), port > 0 else {
-                    portError = "Enter a whole TCP port number from 1 to 65535."; return
+                    portError = "请输入 1 到 65535 之间的整数。"; return
                 }
                 portError = nil; receiver.changePort(port)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Choose a port from 1 to 65535. Update SideTVStore’s port field after it binds successfully. Active transfers will disconnect.") }
-        .alert("Forget paired devices?", isPresented: $forget) {
-            Button("Forget", role: .destructive) { receiver.forgetPeers() }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("SideTVStore will need pairing approval again. Your signing certificate is kept.") }
+            Button("取消", role: .cancel) {}
+        } message: { Text("端口范围 1–65535。正在进行的传输会中断。") }
+        .alert("忘记已配对的手机？", isPresented: $forget) {
+            Button("忘记", role: .destructive) { receiver.forgetPeers() }
+            Button("取消", role: .cancel) {}
+        } message: { Text("手机下次连接需要重新配对。签名证书会保留。") }
     }
 }

@@ -19,6 +19,8 @@ final class TVTCPReceiver: ObservableObject {
     var pair: ((UUID, String, String) async -> Bool)?
     var reserve: ((UUID, TVUploadHeader) -> String?)?
     var upload: ((UUID, TVUploadHeader, URL) async -> TVTransferResponse)?
+    /// Apple TV 管家: answers payload-free requests (listApps / info / deleteApp).
+    var query: ((UUID, TVUploadHeader) async -> TVTransferResponse)?
     var release: ((UUID) -> Void)?
     var disconnected: ((UUID) -> Void)?
     private var listener: NWListener?
@@ -216,6 +218,11 @@ final class TVTCPReceiver: ObservableObject {
             let lengthBytes = firstByte + (try await readExactly(3, from: connection))
             let headerBytes = try await readExactly(TVTransferProtocol.length(lengthBytes), from: connection)
             let header = try TVTransferProtocol.header(headerBytes)
+            if header.isQuery {
+                response = await query?(id, header) ?? .failure("接收端还没准备好。")
+                try await send(response, requestStarted: true, on: connection)
+                return
+            }
             guard let reserve else { throw TVTransferFailure("The receiver is not ready.") }
             if let rejection = reserve(id, header) { throw TVTransferFailure(rejection) }
             reserved = true
@@ -248,11 +255,15 @@ final class TVTCPReceiver: ObservableObject {
         if response.message.utf8.count > 8_192 {
             response = .init(ok: response.ok, message: String(String.UnicodeScalarView(response.message.unicodeScalars.prefix(2_000))))
         }
+        // Result is sent only after the importer finishes, never on mere receipt.
+        try? await send(response, requestStarted: requestStarted, on: connection)
+    }
+
+    private func send(_ response: TVTransferResponse, requestStarted: Bool, on connection: NWConnection) async throws {
         // Idle EOF/timeout has no request to answer. Close promptly rather than
         // keeping the connected indicator lit while attempting a result write.
         guard requestStarted, !Task.isCancelled else { return }
         switch connection.state { case .failed, .cancelled: return; default: break }
-        // Result is sent only after the importer finishes, never on mere receipt.
         if let bytes = try? TVTransferProtocol.frame(response) {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 var finished = false

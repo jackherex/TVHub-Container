@@ -77,6 +77,22 @@ import Darwin
             TVUploadHeader(version: 1, action: "uploadIPA", filename: "a.ipa", size: 0),
             TVUploadHeader(version: 1, action: "uploadIPA", filename: "bad\nname", size: 1)
         ]
+        // Apple TV 管家 query actions: payload-free, deleteApp needs a bundle id.
+        try TVUploadHeader(version: 1, action: "listApps", filename: "-", size: 0).validate()
+        try TVUploadHeader(version: 1, action: "info", filename: "-", size: 0).validate()
+        try TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0, bundleId: "org.example").validate()
+        for bad in [TVUploadHeader(version: 1, action: "listApps", filename: "-", size: 5),
+                    TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0),
+                    TVUploadHeader(version: 1, action: "wipeEverything", filename: "-", size: 0)] {
+            do { try bad.validate(); fatalError("Invalid query accepted: \(bad.action)") } catch is TVTransferFailure {}
+        }
+        // The P12 password travels in the header and must round-trip.
+        let withPassword = try TVTransferProtocol.header(JSONEncoder().encode(
+            TVUploadHeader(version: 1, action: "uploadP12", filename: "a.p12", size: 4, password: "pw")))
+        assert(withPassword.password == "pw")
+        // Protocol-1 senders without the new fields still decode.
+        let legacy = try TVTransferProtocol.header(Data(#"{"version":1,"action":"uploadIPA","filename":"a.ipa","size":3}"#.utf8))
+        assert(legacy.bundleId == nil && legacy.password == nil)
         for value in invalids {
             do { try value.validate(); fatalError("Invalid header accepted") } catch is TVTransferFailure {}
         }
@@ -175,6 +191,25 @@ import Darwin
         second.connection.cancel()
         try await wait { releaseCount == 2 }
         print("Receiver stage: reconnect and importer failure checked")
+
+        // Queries are answered directly: no reservation, no importer, no payload.
+        var queries: [String] = []
+        server.query = { _, header in
+            queries.append(header.action + (header.bundleId.map { ":" + $0 } ?? ""))
+            return .init(ok: true, message: "", apps: [TVRemoteApp(id: "A.app", name: "Demo", bundleId: "org.demo", version: "1")])
+        }
+        let reservationsBefore = reservationCount
+        let querying = try await client(identity)
+        try await querying.send(TVTransferProtocol.frame(TVUploadHeader(version: 1, action: "listApps", filename: "-", size: 0)))
+        let listed = try await querying.response()
+        assert(listed.ok && listed.apps?.first?.bundleId == "org.demo")
+        querying.connection.cancel()
+        let deleting = try await client(identity)
+        try await deleting.send(TVTransferProtocol.frame(TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0, bundleId: "org.demo")))
+        _ = try await deleting.response()
+        deleting.connection.cancel()
+        assert(queries == ["listApps", "deleteApp:org.demo"] && reservationCount == reservationsBefore && importCount == 2 && pairCount == 1)
+        print("Receiver stage: query actions checked")
 
         // Certificate-present/busy policy rejects before the importer runs.
         rejection = "A signing certificate is already installed. It was not replaced."

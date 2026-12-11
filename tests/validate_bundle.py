@@ -15,7 +15,7 @@ required = [
     'PlugIns/TVContainerTopShelf.appex/TVContainerTopShelf',
 ]
 info = plistlib.loads((app / 'Info.plist').read_bytes())
-assert info['CFBundleDisplayName'] == 'TVContainer'
+assert info['CFBundleDisplayName'] == 'ATV 管家容器'
 assert info['CFBundleExecutable'] == 'TVContainer'
 assert info['CFBundleSupportedPlatforms'] == ['AppleTVOS']
 assert info['UIDeviceFamily'] == [3]

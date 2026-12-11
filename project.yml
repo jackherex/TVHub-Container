@@ -25,7 +25,7 @@ settings:
     SWIFT_VERSION: '5.0'
     CODE_SIGNING_ALLOWED: NO
     ENABLE_USER_SCRIPT_SANDBOXING: NO
-    TV_TOP_SHELF_APP_GROUP: group.com.hubzzzgr.tvcontainer.topshelf
+    TV_TOP_SHELF_APP_GROUP: group.com.atvguanjia.container.topshelf
     HEADER_SEARCH_PATHS:
       - $(SRCROOT)/LiveContainer
       - $(SRCROOT)/LiveContainerSwiftUI/Utilities
@@ -43,25 +43,25 @@ targets:
     info:
       path: TVContainer/Info.plist
       properties:
-        CFBundleDisplayName: TVContainer
+        CFBundleDisplayName: ATV 管家容器
         CFBundleName: TVContainer
-        CFBundleShortVersionString: '1.0.7'
-        CFBundleVersion: '15'
+        CFBundleShortVersionString: '1.0.8'
+        CFBundleVersion: '16'
         TVTopShelfAppGroup: $(TV_TOP_SHELF_APP_GROUP)
         CFBundleURLTypes:
-          - CFBundleURLName: com.hubzzzgr.tvcontainer.urlscheme
+          - CFBundleURLName: com.atvguanjia.container.urlscheme
             CFBundleURLSchemes: [tvcontainer]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen: {}
         GCSupportsControllerUserInteraction: true
-        NSLocalNetworkUsageDescription: Receive apps and certificates securely from SideTVStore and download files from your local network.
+        NSLocalNetworkUsageDescription: 接收手机上 Apple TV 管家发来的应用和证书。
         NSMicrophoneUsageDescription: A guest app is requesting microphone access.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.hubzzzgr.tvcontainer
+      PRODUCT_BUNDLE_IDENTIFIER: com.atvguanjia.container
       OTHER_LDFLAGS: ['-e', '_LiveContainerMainC']
       ENABLE_DEBUG_DYLIB: NO
       CODE_SIGN_ENTITLEMENTS: TVContainer/TVContainer.entitlements
@@ -99,14 +99,14 @@ targets:
       path: build/TVContainerTopShelf-Info.plist
       properties:
         CFBundleDisplayName: TVContainer Top Shelf
-        CFBundleShortVersionString: '1.0.7'
-        CFBundleVersion: '15'
+        CFBundleShortVersionString: '1.0.8'
+        CFBundleVersion: '16'
         TVTopShelfAppGroup: $(TV_TOP_SHELF_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.tv-top-shelf
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.hubzzzgr.tvcontainer.topshelf
+      PRODUCT_BUNDLE_IDENTIFIER: com.atvguanjia.container.topshelf
       CODE_SIGN_ENTITLEMENTS: TVContainer/TopShelf/TVContainerTopShelf.entitlements
       APPLICATION_EXTENSION_API_ONLY: YES
       ENABLE_DEBUG_DYLIB: NO
@@ -123,7 +123,7 @@ targets:
       - path: TVContainer/Runtime
       - path: litehook/src/litehook.c
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.hubzzzgr.tvcontainer.runtime
+      PRODUCT_BUNDLE_IDENTIFIER: com.atvguanjia.container.runtime
       GENERATE_INFOPLIST_FILE: YES
       SKIP_INSTALL: YES
       OTHER_CFLAGS: ['$(inherited)', '-fcommon']
@@ -139,7 +139,7 @@ targets:
       - path: TVContainer/Installer
       - path: LiveContainerSwiftUI/Utilities/unarchive.m
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.hubzzzgr.tvcontainer.ui
+      PRODUCT_BUNDLE_IDENTIFIER: com.atvguanjia.container.ui
       GENERATE_INFOPLIST_FILE: YES
       SKIP_INSTALL: YES
       SWIFT_OBJC_BRIDGING_HEADER: TVContainer/Installer/TVContainer-Bridging-Header.h
@@ -193,7 +193,7 @@ targets:
       - TVContainer/UI/TVDownloadProgressView.swift
       - TVContainer/Installer/TVIconCatalog.m
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.hubzzzgr.tvcontainer.icon-tests
+      PRODUCT_BUNDLE_IDENTIFIER: com.atvguanjia.container.icon-tests
       GENERATE_INFOPLIST_FILE: YES
       SWIFT_OBJC_BRIDGING_HEADER: TVContainer/Installer/TVContainer-Bridging-Header.h
     dependencies:
