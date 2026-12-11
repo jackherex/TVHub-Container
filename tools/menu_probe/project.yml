@@ -1,0 +1,50 @@
+name: MenuProbe
+options:
+  bundleIdPrefix: org.probe
+  deploymentTarget:
+    tvOS: '17.0'
+settings:
+  CODE_SIGNING_ALLOWED: NO
+  CODE_SIGN_IDENTITY: ''
+targets:
+  ProbeSwiftUI:
+    type: application
+    platform: tvOS
+    sources: [SwiftUIApp, Shared]
+    info:
+      path: SwiftUIApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+  ProbeUIKit:
+    type: application
+    platform: tvOS
+    sources: [UIKitApp, Shared]
+    info:
+      path: UIKitApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  SwiftUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [Tests]
+    dependencies: [{target: ProbeSwiftUI}]
+    settings: {TEST_TARGET_NAME: ProbeSwiftUI}
+  UIKitTests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [Tests]
+    dependencies: [{target: ProbeUIKit}]
+    settings: {TEST_TARGET_NAME: ProbeUIKit}
+schemes:
+  SwiftUIProbe:
+    build: {targets: {ProbeSwiftUI: all, SwiftUITests: [test]}}
+    test: {targets: [SwiftUITests]}
+  UIKitProbe:
+    build: {targets: {ProbeUIKit: all, UIKitTests: [test]}}
+    test: {targets: [UIKitTests]}

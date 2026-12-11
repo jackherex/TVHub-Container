@@ -69,7 +69,7 @@ struct TVAppsView: View {
                             }
                         }
                     }
-                    Label("在应用里按返回键退到最上层、或长按播放/暂停键 2 秒，就会回到这里。长按应用图标可以删除。",
+                    Label("在应用最上层连按两次返回键、或长按播放/暂停键 2 秒，就会回到这里。长按应用图标可以删除。",
                           systemImage: "info.circle")
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(.horizontal, 80).padding(.vertical, 50)
