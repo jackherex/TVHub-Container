@@ -5,34 +5,15 @@ struct TVHomeView: View {
     @EnvironmentObject private var library: TVLibrary
     @State private var selectedTab = 0
     @State private var installURL = ""
-    @State private var showProjects = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TabView(selection: $selectedTab) {
-            TVAppsView(showProjects: $showProjects).tabItem { Label("应用", systemImage: "square.grid.2x2") }.tag(0)
+            TVAppsView().tabItem { Label("应用", systemImage: "square.grid.2x2") }.tag(0)
             TVInstallView(url: $installURL).tabItem { Label("从网址安装", systemImage: "arrow.down.circle") }.tag(1)
             TVSettingsView().tabItem { Label("设置", systemImage: "gearshape") }.tag(2)
 #if DEBUG
             TVCrashLogsView().tabItem { Label("Logs", systemImage: "doc.text.magnifyingglass") }.tag(3)
 #endif
         }
-        .disabled(showProjects)
-        .overlay {
-            ZStack {
-                if showProjects {
-                    Color.black.opacity(0.65).ignoresSafeArea()
-                        .transition(.opacity)
-                    TVWorthCheckingOutView()
-                        .frame(width: 1400, height: 800)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 32))
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
-                        .onExitCommand { showProjects = false }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(showProjects)
-        }
-        .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.32, dampingFraction: 0.88), value: showProjects)
         .alert("TVHub 容器", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("好") { library.error = nil }
         } message: { Text(library.error ?? "") }
@@ -54,7 +35,6 @@ struct TVAppsView: View {
     @EnvironmentObject private var library: TVLibrary
     @State private var pendingDeletion: TVGuest?
     @State private var info: TVGuest?
-    @Binding var showProjects: Bool
     // 和 Apple TV 主屏幕一样：一行 5 个横向图标。
     private let columns = Array(repeating: GridItem(.fixed(300), spacing: 56), count: 5)
     var body: some View {
@@ -64,12 +44,8 @@ struct TVAppsView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text("TVHub 容器").font(.title2.bold())
                         Text("\(library.apps.count) 个应用").foregroundStyle(.secondary)
-                        Spacer()
-                        Button { showProjects = true } label: {
-                            Image(systemName: "qrcode").font(.system(size: 24, weight: .medium)).frame(width: 28, height: 28)
-                        }
-                        .buttonStyle(.bordered).controlSize(.small)
-                        .accessibilityLabel("Worth checking out").accessibilityIdentifier("worthCheckingOut")
+                        // ⚠️ 这一行右边以前有个二维码按钮（推荐项目）。它在右上角、应用格子靠左，
+                        //    遥控往下按时焦点会卡在它上面下不去（用户反馈）。已移到「设置 › 相关开源项目」。
                     }
                     if library.apps.isEmpty {
                         VStack(spacing: 24) {
@@ -252,6 +228,9 @@ struct TVSettingsView: View {
                     }
                     TVSettingsGroup("存储空间", icon: "internaldrive") {
                         Text("电视空间不足时，tvOS 可能会清掉容器里的应用和数据。请保留原始 IPA，重要数据另外备份。").foregroundStyle(.secondary)
+                    }
+                    NavigationLink { TVWorthCheckingOutView() } label: {
+                        Label("相关开源项目", systemImage: "qrcode")
                     }
                     Text("TVHub 容器 · 基于 TVContainer / LiveContainer（AGPL-3.0）· tvOS 17+").font(.caption).foregroundStyle(.secondary)
                 }.padding(80).frame(maxWidth: 1400, alignment: .leading)
