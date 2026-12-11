@@ -82,9 +82,11 @@ import Darwin
         try TVUploadHeader(version: 1, action: "info", filename: "-", size: 0).validate()
         try TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0, bundleId: "org.example").validate()
         try TVUploadHeader(version: 1, action: "launchApp", filename: "-", size: 0, bundleId: "org.example").validate()
+        try TVUploadHeader(version: 1, action: "appIcon", filename: "-", size: 0, bundleId: "org.example").validate()
         for bad in [TVUploadHeader(version: 1, action: "listApps", filename: "-", size: 5),
                     TVUploadHeader(version: 1, action: "deleteApp", filename: "-", size: 0),
                     TVUploadHeader(version: 1, action: "launchApp", filename: "-", size: 0),
+                    TVUploadHeader(version: 1, action: "appIcon", filename: "-", size: 0),
                     TVUploadHeader(version: 1, action: "wipeEverything", filename: "-", size: 0)] {
             do { try bad.validate(); fatalError("Invalid query accepted: \(bad.action)") } catch is TVTransferFailure {}
         }

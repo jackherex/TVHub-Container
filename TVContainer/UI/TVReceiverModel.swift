@@ -128,6 +128,11 @@ final class TVReceiverModel: ObservableObject {
             // ⚠️ 打开应用会让容器进程重启。先把回复发出去再打开，不然手机收不到结果、以为失败了。
             Task { @MainActor in try? await Task.sleep(nanoseconds: 500_000_000); library.launch(app) }
             return .init(ok: true, message: "正在打开。")
+        case "appIcon":
+            // 手机「应用」页显示图标。一次只回一个缩略图：回复上限 16 KB，整个列表带图标放不下。
+            guard let app = library.apps.first(where: { $0.bundleID == header.bundleId }) else { return .failure("容器里没有这个应用。") }
+            guard let icon = app.icon, let data = TVIconThumbnail.jpeg(icon) else { return .init(ok: true, message: "") }
+            return .init(ok: true, message: "", icon: data.base64EncodedString())
         default:
             return .failure("不支持的请求。")
         }
@@ -269,5 +274,23 @@ struct TVReceiverSettings: View {
             Button("忘记", role: .destructive) { receiver.forgetPeers() }
             Button("取消", role: .cancel) {}
         } message: { Text("手机下次连接需要重新配对。签名证书会保留。") }
+    }
+}
+
+/// 给手机看的应用图标缩略图：160×96（和电视上一样是横向），JPEG，压到 9 KB 以内（base64 后仍在 16 KB 帧里）。
+enum TVIconThumbnail {
+    static func jpeg(_ image: UIImage) -> Data? {
+        let size = CGSize(width: 160, height: 96)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let thumb = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            let s = max(size.width / image.size.width, size.height / image.size.height)
+            let w = image.size.width * s, h = image.size.height * s
+            image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+        }
+        for q in [0.8, 0.6, 0.4, 0.25] as [CGFloat] {
+            if let d = thumb.jpegData(compressionQuality: q), d.count <= 9 * 1024 { return d }
+        }
+        return nil
     }
 }

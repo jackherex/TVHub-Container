@@ -20,14 +20,14 @@ struct TVUploadHeader: Codable, Equatable {
     var password: String? = nil
 
     /// Actions that carry no payload and are answered directly.
-    static let queryActions: Set<String> = ["listApps", "info", "deleteApp", "launchApp"]
+    static let queryActions: Set<String> = ["listApps", "info", "deleteApp", "launchApp", "appIcon"]
     var isQuery: Bool { Self.queryActions.contains(action) }
 
     func validate() throws {
         guard version == 1 else { throw TVTransferFailure("不支持的传输协议版本。") }
         if isQuery {
             guard size == 0 else { throw TVTransferFailure("查询请求不能带文件。") }
-            if action == "deleteApp" || action == "launchApp" {
+            if action == "deleteApp" || action == "launchApp" || action == "appIcon" {
                 guard let bundleId, !bundleId.isEmpty, bundleId.utf8.count <= 255 else { throw TVTransferFailure("缺少要操作的应用。") }
             }
             return
@@ -64,6 +64,8 @@ struct TVTransferResponse: Codable, Equatable {
     let message: String
     var apps: [TVRemoteApp]? = nil
     var info: TVRemoteInfo? = nil
+    /// appIcon: a small JPEG thumbnail, base64. Kept well under the 16 KB frame limit.
+    var icon: String? = nil
     static func failure(_ message: String) -> Self { .init(ok: false, message: message) }
 }
 
