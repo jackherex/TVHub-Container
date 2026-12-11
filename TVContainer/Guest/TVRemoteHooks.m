@@ -16,6 +16,8 @@
 @end
 static BOOL returning = NO;
 static NSDate *lastMenu;
+// 最近一次按下返回键的时间（不管应用自己有没有处理）。用来认出「长按返回回到桌面」。
+static NSDate *lastMenuDown;
 
 // 「再按一次返回键」的提示条，显示 2 秒后淡出。
 static void showExitHint(void) {
@@ -90,6 +92,12 @@ static NSSet<UIPress *> *withoutMenu(NSSet<UIPress *> *presses) {
     return [presses objectsPassingTest:^BOOL(UIPress *press, BOOL *stop) { return press.type != UIPressTypeMenu; }];
 }
 @implementation UIApplication(TVContainerRemote)
+- (void)tv_sendEvent:(UIEvent *)event {
+    if (event.type == UIEventTypePresses)
+        for (UIPress *press in ((UIPressesEvent *)event).allPresses)
+            if (press.type == UIPressTypeMenu && press.phase == UIPressPhaseBegan) lastMenuDown = [NSDate date];
+    [self tv_sendEvent:event];
+}
 - (void)tv_pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
     if (!hasMenuPress(presses)) return [self tv_pressesBegan:presses withEvent:event];
     NSSet *rest = withoutMenu(presses);
@@ -146,6 +154,14 @@ static void swapApplication(SEL original, SEL replacement) {
 static void watchBackground(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         if (returning) { TVReturnLog(@"重启途中进了后台"); return; }
+        // ⚠️ 有些应用在最顶层自己吃掉返回键，连按两次也退不出（用户实测），用户只好长按返回——系统直接回桌面。
+        //    刚按过返回键（3 秒内）就进了后台 = 长按返回：当成「回容器」，在后台换进程会把容器重新打开。
+        //    电视键（主屏幕键）系统不发给应用，不会走这里，按电视键仍然只是回桌面。
+        if (lastMenuDown && -lastMenuDown.timeIntervalSinceNow < 3.0) {
+            lastMenuDown = nil;
+            [TVRemoteReturn.shared returnNow:@"长按返回回到桌面"];
+            return;
+        }
         TVReturnLog(@"应用进了后台 → 结束，下次打开显示容器主屏");
         [NSUserDefaults.lcUserDefaults setObject:@"ui" forKey:@"selected"];
         [NSUserDefaults.lcUserDefaults removeObjectForKey:@"selectedContainer"];
@@ -164,6 +180,7 @@ static void watchBackground(void) {
 }
 @end
 __attribute__((constructor)) static void installTVRemoteHooks(void) {
+    swapApplication(@selector(sendEvent:), @selector(tv_sendEvent:));
     swapApplication(@selector(pressesBegan:withEvent:), @selector(tv_pressesBegan:withEvent:));
     swapApplication(@selector(pressesEnded:withEvent:), @selector(tv_pressesEnded:withEvent:));
     swapApplication(@selector(pressesCancelled:withEvent:), @selector(tv_pressesCancelled:withEvent:));

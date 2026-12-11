@@ -1,19 +1,79 @@
 import SwiftUI
 import UIKit
 
+/// 「按返回键显示顶部导航栏」：各页最上层用它接住返回键。
+private struct TVShowNavKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+extension EnvironmentValues {
+    var showTVNav: (() -> Void)? {
+        get { self[TVShowNavKey.self] }
+        set { self[TVShowNavKey.self] = newValue }
+    }
+}
+
+/// ⚠️ 用户要求像 Apple TV 原生 App：顶部导航栏平时不显示，内容铺满；在页面最上层按返回键才出现，
+///    焦点落到导航栏上，往下回到内容时导航栏收起；导航栏显示时再按返回才退出容器。
+///    「从网址安装」页按用户要求去掉（电视上输网址很难用，应用都从手机传）；tvcontainer://install 链接仍然弹出安装页。
 struct TVHomeView: View {
     @EnvironmentObject private var library: TVLibrary
     @State private var selectedTab = 0
     @State private var installURL = ""
-    var body: some View {
-        TabView(selection: $selectedTab) {
-            TVAppsView().tabItem { Label("应用", systemImage: "square.grid.2x2") }.tag(0)
-            TVInstallView(url: $installURL).tabItem { Label("从网址安装", systemImage: "arrow.down.circle") }.tag(1)
-            TVSettingsView().tabItem { Label("设置", systemImage: "gearshape") }.tag(2)
+    @State private var showInstall = false
+    @State private var showNav = false
+    @FocusState private var navFocus: Int?
+
+    private var tabs: [(Int, String, String)] {
+        var t = [(0, "应用", "square.grid.2x2"), (2, "设置", "gearshape")]
 #if DEBUG
-            TVCrashLogsView().tabItem { Label("Logs", systemImage: "doc.text.magnifyingglass") }.tag(3)
+        t.append((3, "Logs", "doc.text.magnifyingglass"))
 #endif
+        return t
+    }
+
+    /// 退到桌面，和系统按返回退出一样（Flutter 等也是这样退出的）。
+    private func exitContainer() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            UIApplication.shared.perform(NSSelectorFromString("suspend"))
         }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Group {
+                switch selectedTab {
+                case 2: TVSettingsView()
+#if DEBUG
+                case 3: TVCrashLogsView()
+#endif
+                default: TVAppsView()
+                }
+            }
+            .padding(.top, showNav ? 90 : 0)
+            .environment(\.showTVNav, {
+                if showNav { return exitContainer() }
+                withAnimation(.easeOut(duration: 0.2)) { showNav = true }
+                navFocus = selectedTab
+            })
+            if showNav {
+                HStack(spacing: 12) {
+                    ForEach(tabs, id: \.0) { tab in
+                        Button { selectedTab = tab.0 } label: { Label(tab.1, systemImage: tab.2) }
+                            .focused($navFocus, equals: tab.0)
+                    }
+                }
+                .padding(.top, 30)
+                .focusSection()
+                // ⚠️ 导航栏显示时按返回 = 退出容器。不接住的话 SwiftUI 只是把焦点丢掉（导航栏收起、什么都没选中），
+                //    要再按一次才退出（tvOS 26.5 模拟器 tools/menu_probe NavProbe 实测）。
+                .onExitCommand { exitContainer() }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .onChange(of: navFocus) { _, focus in
+            // 焦点停在哪个标签就切到哪页（原生标签栏也是这样）；离开导航栏就收起。
+            if let focus { selectedTab = focus } else { withAnimation(.easeOut(duration: 0.2)) { showNav = false } }
+        }
+        .onAppear { if library.apps.isEmpty { showNav = true } }
+        .sheet(isPresented: $showInstall) { TVInstallView(url: $installURL) }
         .alert("TVHub 容器", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("好") { library.error = nil }
         } message: { Text(library.error ?? "") }
@@ -26,27 +86,23 @@ struct TVHomeView: View {
             guard url.scheme?.lowercased() == "tvcontainer", url.host == "install",
                   let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value else { return }
             installURL = value
-            selectedTab = 1
+            showInstall = true
         }
     }
 }
 
 struct TVAppsView: View {
     @EnvironmentObject private var library: TVLibrary
+    @Environment(\.showTVNav) private var showNav
     @State private var pendingDeletion: TVGuest?
     @State private var info: TVGuest?
     // 和 Apple TV 主屏幕一样：一行 5 个横向图标。
-    private let columns = Array(repeating: GridItem(.fixed(300), spacing: 56), count: 5)
+    private let perRow = 5
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 40) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("TVHub 容器").font(.title2.bold())
-                        Text("\(library.apps.count) 个应用").foregroundStyle(.secondary)
-                        // ⚠️ 这一行右边以前有个二维码按钮（推荐项目）。它在右上角、应用格子靠左，
-                        //    遥控往下按时焦点会卡在它上面下不去（用户反馈）。已移到「设置 › 相关开源项目」。
-                    }
+                VStack(alignment: .leading, spacing: 64) {
+                    // ⚠️ 用户要求去掉顶部的「TVHub 容器 · N 个应用」标题和底部的操作提示，只留应用图标。
                     if library.apps.isEmpty {
                         VStack(spacing: 24) {
                             Image(systemName: "appletv").font(.system(size: 80))
@@ -55,28 +111,37 @@ struct TVAppsView: View {
                                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }.frame(maxWidth: .infinity, minHeight: 420)
                     } else {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 64) {
-                            ForEach(library.apps) { app in
-                                Button { library.launch(app) } label: { TVAppTile(app: app) }
-                                    .buttonStyle(.borderless)
-                                    .disabled(library.busy)
-                                    // 长按（按住确认键）出编辑菜单，跟 Apple TV 主屏幕一样。
-                                    .contextMenu {
-                                        Button("打开", systemImage: "play.fill") { library.launch(app) }
-                                        Button("应用信息", systemImage: "info.circle") { info = app }
-                                        Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }
-                                    }
+                        // ⚠️ 不用 LazyVGrid：焦点从第一行第 2 个往下，正下方没有图标就下不去，要先按左再按下
+                        //    （用户实测）。每一行是一个 focusSection，往下会进到下一行里离得最近的图标。
+                        ForEach(rows, id: \.first!.id) { row in
+                            HStack(spacing: 56) {
+                                ForEach(row) { app in
+                                    Button { library.launch(app) } label: { TVAppTile(app: app) }
+                                        .buttonStyle(.borderless)
+                                        .frame(width: 300)
+                                        .disabled(library.busy)
+                                        // 长按（按住确认键）出编辑菜单，跟 Apple TV 主屏幕一样。
+                                        .contextMenu {
+                                            Button("打开", systemImage: "play.fill") { library.launch(app) }
+                                            Button("应用信息", systemImage: "info.circle") { info = app }
+                                            Button("删除应用", systemImage: "trash", role: .destructive) { pendingDeletion = app }
+                                        }
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .focusSection()
                         }
                     }
-                    Label("在应用最上层连按两次返回键、或长按播放/暂停键 2 秒，就会回到这里。长按应用图标可以删除。",
-                          systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
-                }.padding(.horizontal, 80).padding(.vertical, 50)
+                }.padding(.horizontal, 80).padding(.vertical, 60)
             }
+            .onExitCommand(perform: showNav)
             .navigationDestination(item: $info) { TVAppDetailView(app: $0) }
             .modifier(TVDeleteAppConfirmation(app: $pendingDeletion))
         }
+    }
+
+    private var rows: [[TVGuest]] {
+        stride(from: 0, to: library.apps.count, by: perRow).map { Array(library.apps[$0..<min($0 + perRow, library.apps.count)]) }
     }
 }
 
@@ -194,6 +259,7 @@ struct TVInstallView: View {
 
 struct TVSettingsView: View {
     @EnvironmentObject private var library: TVLibrary
+    @Environment(\.showTVNav) private var showNav
     @EnvironmentObject private var receiver: TVReceiverModel
     @State private var certificateURL = ""
     @State private var password = ""
@@ -241,6 +307,7 @@ struct TVSettingsView: View {
                     Text("TVHub 容器 · 基于 TVContainer / LiveContainer（AGPL-3.0）· tvOS 17+").font(.caption).foregroundStyle(.secondary)
                 }.padding(80).frame(maxWidth: 1400, alignment: .leading)
             }
+            .onExitCommand(perform: showNav)
             .alert("移除签名证书？", isPresented: $confirmRemove) {
                 Button("移除", role: .destructive) { library.removeCertificate() }
                 Button("取消", role: .cancel) {}

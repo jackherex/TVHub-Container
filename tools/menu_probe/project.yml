@@ -56,6 +56,20 @@ targets:
     sources: [RelaunchTests]
     dependencies: [{target: ProbeRelaunch}]
     settings: {TEST_TARGET_NAME: ProbeRelaunch}
+  ProbeNav:
+    type: application
+    platform: tvOS
+    sources: [NavApp]
+    info:
+      path: NavApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+  NavTests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [NavTests]
+    dependencies: [{target: ProbeNav}]
+    settings: {TEST_TARGET_NAME: ProbeNav}
 schemes:
   SwiftUIProbe:
     build: {targets: {ProbeSwiftUI: all, SwiftUITests: [test]}}
@@ -66,3 +80,6 @@ schemes:
   RelaunchProbe:
     build: {targets: {ProbeRelaunch: all, RelaunchTests: [test]}}
     test: {targets: [RelaunchTests]}
+  NavProbe:
+    build: {targets: {ProbeNav: all, NavTests: [test]}}
+    test: {targets: [NavTests]}
